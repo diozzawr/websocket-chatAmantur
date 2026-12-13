@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="author" content="Амантур" />
+  <title>Групповой чат — WebSocket &amp; JWT</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .chat-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .chat-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Экран авторизации (Вход / Регистрация) -->
+  <main id="auth-view" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+      <div class="bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-6 text-white">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
+            <i data-lucide="messages-square" class="w-5 h-5 text-white"></i>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight">Групповой чат</h1>
+            <p class="text-xs text-indigo-100 mt-0.5">WebSocket • JWT авторизация</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Переключатель Вход / Регистрация -->
+      <div class="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
+        <button
+          id="tab-login"
+          type="button"
+          class="py-3 text-sm font-semibold text-indigo-600 border-b-2 border-indigo-600 bg-white transition-colors"
+        >
+          Вход
+        </button>
+        <button
+          id="tab-register"
+          type="button"
+          class="py-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors"
+        >
+          Регистрация
+        </button>
+      </div>
+
+      <form id="auth-form" class="p-6 space-y-4" novalidate>
+        <div id="auth-alert" class="hidden rounded-xl px-4 py-3 text-sm border"></div>
+
+        <div>
+          <label for="auth-username" class="block text-sm font-medium text-slate-700 mb-1.5">
+            Имя пользователя
+          </label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 pointer-events-none">
+              <i data-lucide="user" class="w-4 h-4"></i>
+            </span>
+            <input
+              id="auth-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              maxlength="150"
+              required
+              placeholder="например, amantur"
+              class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label for="auth-password" class="block text-sm font-medium text-slate-700 mb-1.5">
+            Пароль
+          </label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 pointer-events-none">
+              <i data-lucide="lock" class="w-4 h-4"></i>
+            </span>
+            <input
+              id="auth-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              placeholder="Минимум 6 символов"
+              class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+            />
+            <button
+              id="toggle-password"
+              type="button"
+              aria-label="Показать или скрыть пароль"
+              class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
+            >
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p id="password-hint" class="hidden text-xs text-slate-500 mt-1">
+            Для регистрации пароль должен содержать не менее 6 символов.
+          </p>
+        </div>
+
+        <button
+          id="auth-submit"
+          type="submit"
+          class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <span id="auth-submit-text">Войти в чат</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+
+        <p class="text-xs text-center text-slate-500 pt-1">
+          Писать в групповом чате могут только авторизованные пользователи.
+        </p>
+      </form>
+
+      <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 text-center text-xs text-slate-500">
+        Выполнил: <span class="font-medium text-slate-700">Амантур</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Экран группового чата -->
+  <div id="chat-view" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto md:my-4 md:rounded-2xl bg-white md:shadow-xl md:border border-slate-200 overflow-hidden h-screen md:h-[calc(100vh-2rem)]">
+    <!-- Шапка чата -->
+    <header class="px-4 sm:px-6 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shrink-0">
+          <i data-lucide="messages-square" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold text-slate-900 truncate">Групповой чат</h1>
+            <span id="ws-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+              <span id="ws-status-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+              <span id="ws-status-text">Подключение...</span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 truncate">
+            Вы вошли как <span id="current-user-label" class="font-semibold text-slate-700"></span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          id="reconnect-btn"
+          type="button"
+          class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+          title="Переподключить WebSocket"
+        >
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Переподключить</span>
+        </button>
+
+        <button
+          id="logout-btn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition disabled:opacity-60"
+        >
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          <span>Выйти</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Лента сообщений -->
+    <div id="messages-container" class="flex-1 overflow-y-auto chat-scroll p-4 sm:p-6 space-y-3 bg-slate-50">
+      <div id="empty-state" class="h-full flex flex-col items-center justify-center text-center text-slate-400 px-4">
+        <div class="w-12 h-12 rounded-2xl bg-slate-200/70 flex items-center justify-center mb-3">
+          <i data-lucide="message-circle" class="w-6 h-6 text-slate-400"></i>
+        </div>
+        <p class="text-sm font-medium text-slate-600">Пока нет сообщений</p>
+        <p class="text-xs text-slate-400 mt-1">Отправьте первое сообщение в общий чат</p>
+      </div>
+    </div>
+
+    <!-- Панель отправки сообщения -->
+    <footer class="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0">
+      <form id="message-form" class="flex items-end gap-2 sm:gap-3">
+        <div class="flex-1 relative">
+          <textarea
+            id="message-input"
+            rows="1"
+            maxlength="2000"
+            disabled
+            placeholder="Ожидание авторизации в чате..."
+            class="w-full resize-none rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-400 transition max-h-32"
+          ></textarea>
+        </div>
+        <button
+          id="send-btn"
+          type="submit"
+          disabled
+          class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+        >
+          <span class="hidden sm:inline">Отправить</span>
+          <i data-lucide="send" class="w-4 h-4"></i>
+        </button>
+      </form>
+      <div class="flex items-center justify-between mt-2 px-1 text-[11px] text-slate-400">
+        <span>Enter — отправить, Shift + Enter — новая строка</span>
+        <span>Выполнил: Амантур</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const API_BASE = 'https://inai-col3.fishrungames.com';
+    const WS_URL = 'wss://inai-col3.fishrungames.com/chat/';
+    const STORAGE_KEY_TOKEN = 'chat_jwt_access';
+    const STORAGE_KEY_USER = 'chat_jwt_username';
+
+    const state = {
+      mode: 'login', // 'login' | 'register'
+      accessToken: null,
+      username: null,
+      ws: null,
+      wsStatus: 'disconnected', // 'connecting' | 'authenticating' | 'connected' | 'disconnected'
+      wsAuthenticated: false,
+      manualDisconnect: false,
+      reconnectAttempts: 0,
+      reconnectTimer: null,
+      messages: []
+    };
+
+    // DOM Elements
+    const authView = document.getElementById('auth-view');
+    const chatView = document.getElementById('chat-view');
+    const tabLogin = document.getElementById('tab-login');
+    const tabRegister = document.getElementById('tab-register');
+    const authForm = document.getElementById('auth-form');
+    const authAlert = document.getElementById('auth-alert');
+    const authUsername = document.getElementById('auth-username');
+    const authPassword = document.getElementById('auth-password');
+    const togglePasswordBtn = document.getElementById('toggle-password');
+    const passwordHint = document.getElementById('password-hint');
+    const authSubmit = document.getElementById('auth-submit');
+    const authSubmitText = document.getElementById('auth-submit-text');
+
+    const currentUserLabel = document.getElementById('current-user-label');
+    const wsStatusBadge = document.getElementById('ws-status-badge');
+    const wsStatusDot = document.getElementById('ws-status-dot');
+    const wsStatusText = document.getElementById('ws-status-text');
+    const reconnectBtn = document.getElementById('reconnect-btn');
+    const logoutBtn = document.getElementById('logout-btn');
+    const messagesContainer = document.getElementById('messages-container');
+    const emptyState = document.getElementById('empty-state');
+    const messageForm = document.getElementById('message-form');
+    const messageInput = document.getElementById('message-input');
+    const sendBtn = document.getElementById('send-btn');
+
+    function saveSession(token, username) {
+      state.accessToken = token;
+      state.username = username;
+      try {
+        localStorage.setItem(STORAGE_KEY_TOKEN, token);
+        if (username) localStorage.setItem(STORAGE_KEY_USER, username);
+      } catch (_) {}
+    }
+
+    function clearSession() {
+      state.accessToken = null;
+      state.username = null;
+      try {
+        localStorage.removeItem(STORAGE_KEY_TOKEN);
+        localStorage.removeItem(STORAGE_KEY_USER);
+      } catch (_) {}
+    }
+
+    function loadSession() {
+      try {
+        return {
+          token: localStorage.getItem(STORAGE_KEY_TOKEN),
+          username: localStorage.getItem(STORAGE_KEY_USER)
+        };
+      } catch (_) {
+        return { token: null, username: null };
+      }
+    }
+
+    function parseJwt(token) {
+      try {
+        const base64Url = token.split('.')[1];
+        if (!base64Url) return null;
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(
+          atob(base64)
+            .split('')
+            .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+            .join('')
+        );
+        return JSON.parse(jsonPayload);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function isTokenExpired(token) {
+      const payload = parseJwt(token);
+      if (!payload || !payload.exp) return false;
+      return Date.now() >= payload.exp * 1000 - 10000;
+    }
+
+    function setAuthMode(mode) {
+      state.mode = mode;
+      hideAuthAlert();
+      if (mode === 'login') {
+        tabLogin.className = 'py-3 text-sm font-semibold text-indigo-600 border-b-2 border-indigo-600 bg-white transition-colors';
+        tabRegister.className = 'py-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors';
+        authSubmitText.textContent = 'Войти в чат';
+        authPassword.setAttribute('autocomplete', 'current-password');
+        passwordHint.classList.add('hidden');
+      } else {
+        tabRegister.className = 'py-3 text-sm font-semibold text-indigo-600 border-b-2 border-indigo-600 bg-white transition-colors';
+        tabLogin.className = 'py-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors';
+        authSubmitText.textContent = 'Зарегистрироваться';
+        authPassword.setAttribute('autocomplete', 'new-password');
+        passwordHint.classList.remove('hidden');
+      }
+    }
+
+    function showAuthAlert(message, type = 'error') {
+      authAlert.textContent = message;
+      authAlert.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'border-rose-200', 'bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
+      if (type === 'success') {
+        authAlert.classList.add('bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
+      } else {
+        authAlert.classList.add('bg-rose-50', 'text-rose-700', 'border-rose-200');
+      }
+    }
+
+    function hideAuthAlert() {
+      authAlert.classList.add('hidden');
+      authAlert.textContent = '';
+    }
+
+    function extractErrorMessage(data, fallback) {
+      if (!data || typeof data !== 'object') return fallback;
+      if (typeof data.detail === 'string') return data.detail;
+      if (typeof data.error === 'string') return data.error;
+      if (Array.isArray(data.non_field_errors) && data.non_field_errors.length) {
+        return data.non_field_errors.join(' ');
+      }
+      const messages = [];
+      for (const [key, val] of Object.entries(data)) {
+        if (Array.isArray(val)) {
+          messages.push(`${key}: ${val.join(', ')}`);
+        } else if (typeof val === 'string') {
+          messages.push(`${key}: ${val}`);
+        }
+      }
+      return messages.length ? messages.join(' | ') : fallback;
+    }
+
+    async function refreshAccessToken() {
+      try {
+        const res = await fetch(`${API_BASE}/api/token/refresh/`, {
+          method: 'POST',
+          credentials: 'include'
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && data.access) {
+          const payload = parseJwt(data.access);
+          const uname = (payload && payload.username) || state.username;
+          saveSession(data.access, uname);
+          return data.access;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      hideAuthAlert();
+
+      const username = authUsername.value.trim();
+      const password = authPassword.value;
+
+      if (!username) {
+        showAuthAlert('Введите имя пользователя.');
+        return;
+      }
+      if (!password) {
+        showAuthAlert('Введите пароль.');
+        return;
+      }
+      if (state.mode === 'register' && password.length < 6) {
+        showAuthAlert('Пароль должен содержать минимум 6 символов.');
+        return;
+      }
+
+      const endpoint = state.mode === 'register' ? '/api/register/' : '/api/login/';
+      authSubmit.disabled = true;
+      const originalText = authSubmitText.textContent;
+      authSubmitText.textContent = state.mode === 'register' ? 'Регистрация...' : 'Вход...';
+
+      try {
+        const res = await fetch(`${API_BASE}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ username, password })
+        });
+
+        let data = null;
+        try {
+          data = await res.json();
+        } catch (_) {}
+
+        if (!res.ok) {
+          const fallback = res.status === 401
+            ? 'Неверное имя пользователя или пароль.'
+            : `Ошибка сервера (${res.status}).`;
+          showAuthAlert(extractErrorMessage(data, fallback));
+          return;
+        }
+
+        if (!data || !data.access) {
+          showAuthAlert('Сервер не вернул access токен.');
+          return;
+        }
+
+        const resolvedUsername = (data.user && data.user.username) || username;
+        saveSession(data.access, resolvedUsername);
+        authPassword.value = '';
+        enterChat();
+      } catch (err) {
+        showAuthAlert('Не удалось связаться с сервером. Проверьте подключение к интернету.');
+      } finally {
+        authSubmit.disabled = false;
+        authSubmitText.textContent = originalText;
+      }
+    }
+
+    function updateWsStatus(status) {
+      state.wsStatus = status;
+      wsStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium';
+      wsStatusDot.className = 'w-1.5 h-1.5 rounded-full';
+
+      if (status === 'connected') {
+        wsStatusBadge.classList.add('bg-emerald-100', 'text-emerald-800');
+        wsStatusDot.classList.add('bg-emerald-500');
+        wsStatusText.textContent = 'В сети';
+        reconnectBtn.classList.add('hidden');
+        reconnectBtn.classList.remove('inline-flex');
+        messageInput.disabled = false;
+        messageInput.placeholder = 'Напишите сообщение...';
+        sendBtn.disabled = false;
+      } else if (status === 'connecting' || status === 'authenticating') {
+        wsStatusBadge.classList.add('bg-amber-100', 'text-amber-800');
+        wsStatusDot.classList.add('bg-amber-500', 'animate-pulse');
+        wsStatusText.textContent = status === 'authenticating' ? 'Авторизация...' : 'Подключение...';
+        reconnectBtn.classList.add('hidden');
+        reconnectBtn.classList.remove('inline-flex');
+        messageInput.disabled = true;
+        messageInput.placeholder = 'Ожидание авторизации в чате...';
+        sendBtn.disabled = true;
+      } else {
+        wsStatusBadge.classList.add('bg-rose-100', 'text-rose-800');
+        wsStatusDot.classList.add('bg-rose-500');
+        wsStatusText.textContent = 'Отключено';
+        reconnectBtn.classList.remove('hidden');
+        reconnectBtn.classList.add('inline-flex');
+        messageInput.disabled = true;
+        messageInput.placeholder = 'Нет подключения к чату...';
+        sendBtn.disabled = true;
+      }
+    }
+
+    function formatTime(timestamp) {
+      const date = new Date(Number(timestamp) || Date.now());
+      return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function appendSystemNotice(text) {
+      if (emptyState) emptyState.classList.add('hidden');
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-center my-1';
+      const pill = document.createElement('span');
+      pill.className = 'px-3 py-1 rounded-full bg-slate-200/80 text-slate-600 text-xs font-medium';
+      pill.textContent = text;
+      wrapper.appendChild(pill);
+      messagesContainer.appendChild(wrapper);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    function renderChatMessage(msg) {
+      if (emptyState) emptyState.classList.add('hidden');
+      const isMine = msg.sender === state.username;
+
+      const row = document.createElement('div');
+      row.className = `flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`;
+
+      if (!isMine) {
+        const avatar = document.createElement('div');
+        avatar.className = 'w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0 mb-1';
+        avatar.textContent = (msg.sender || '?').slice(0, 1).toUpperCase();
+        row.appendChild(avatar);
+      }
+
+      const bubble = document.createElement('div');
+      bubble.className = isMine
+        ? 'max-w-[78%] sm:max-w-[70%] rounded-2xl rounded-br-sm bg-indigo-600 text-white px-4 py-2.5 shadow-sm'
+        : 'max-w-[78%] sm:max-w-[70%] rounded-2xl rounded-bl-sm bg-white text-slate-800 border border-slate-200 px-4 py-2.5 shadow-sm';
+
+      if (!isMine) {
+        const senderEl = document.createElement('div');
+        senderEl.className = 'text-xs font-semibold text-indigo-600 mb-0.5';
+        senderEl.textContent = msg.sender || 'Неизвестный';
+        bubble.appendChild(senderEl);
+      }
+
+      const textEl = document.createElement('div');
+      textEl.className = 'text-sm whitespace-pre-wrap break-words leading-relaxed';
+      textEl.textContent = msg.text || '';
+      bubble.appendChild(textEl);
+
+      const timeEl = document.createElement('div');
+      timeEl.className = `text-[10px] mt-1 text-right ${isMine ? 'text-indigo-200' : 'text-slate-400'}`;
+      timeEl.textContent = formatTime(msg.timestamp);
+      bubble.appendChild(timeEl);
+
+      row.appendChild(bubble);
+      messagesContainer.appendChild(row);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    async function connectWebSocket() {
+      if (!state.accessToken) return;
+      if (state.reconnectTimer) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+      }
+
+      if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+        state.manualDisconnect = true;
+        state.ws.close();
+      }
+
+      if (isTokenExpired(state.accessToken)) {
+        const refreshed = await refreshAccessToken();
+        if (!refreshed) {
+          appendSystemNotice('Сессия истекла. Войдите снова.');
+          await performLogout(true);
+          return;
+        }
+      }
+
+      state.manualDisconnect = false;
+      state.wsAuthenticated = false;
+      updateWsStatus('connecting');
+
+      let socket;
+      try {
+        socket = new WebSocket(WS_URL);
+      } catch (_) {
+        updateWsStatus('disconnected');
+        appendSystemNotice('Ошибка создания WebSocket-подключения.');
+        return;
+      }
+
+      state.ws = socket;
+
+      socket.addEventListener('open', () => {
+        if (state.ws !== socket) return;
+        updateWsStatus('authenticating');
+        socket.send(JSON.stringify({
+          type: 'AUTH',
+          payload: {
+            token: state.accessToken
+          }
+        }));
+      });
+
+      socket.addEventListener('message', (event) => {
+        if (state.ws !== socket) return;
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch (_) {
+          return;
+        }
+
+        if (data.type === 'AUTH_SUCCESS') {
+          state.wsAuthenticated = true;
+          state.reconnectAttempts = 0;
+          if (data.payload && data.payload.username) {
+            state.username = data.payload.username;
+            currentUserLabel.textContent = `@${state.username}`;
+            saveSession(state.accessToken, state.username);
+          }
+          updateWsStatus('connected');
+          appendSystemNotice(`Вы подключились к чату как @${state.username}`);
+          messageInput.focus();
+        } else if (data.type === 'NEW_MESSAGE' && data.payload) {
+          state.messages.push(data.payload);
+          renderChatMessage(data.payload);
+        }
+      });
+
+      socket.addEventListener('close', async () => {
+        if (state.ws !== socket) return;
+        state.wsAuthenticated = false;
+        updateWsStatus('disconnected');
+
+        if (state.manualDisconnect || !state.accessToken) return;
+
+        if (state.reconnectAttempts < 5) {
+          const delay = Math.min(1000 * Math.pow(2, state.reconnectAttempts), 10000);
+          state.reconnectAttempts += 1;
+          appendSystemNotice(`Соединение закрыто. Переподключение через ${Math.round(delay / 1000)} сек...`);
+          state.reconnectTimer = setTimeout(async () => {
+            if (!state.accessToken || state.manualDisconnect) return;
+            await refreshAccessToken();
+            connectWebSocket();
+          }, delay);
+        } else {
+          appendSystemNotice('Не удалось подключиться к чату. Нажмите «Переподключить» или войдите заново.');
+        }
+      });
+
+      socket.addEventListener('error', () => {
+        if (state.ws !== socket) return;
+        state.wsAuthenticated = false;
+      });
+    }
+
+    function enterChat() {
+      authView.classList.add('hidden');
+      chatView.classList.remove('hidden');
+      currentUserLabel.textContent = `@${state.username || 'user'}`;
+      connectWebSocket();
+    }
+
+    async function performLogout(skipApi = false) {
+      logoutBtn.disabled = true;
+      state.manualDisconnect = true;
+      if (state.reconnectTimer) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+      }
+
+      if (!skipApi) {
+        try {
+          await fetch(`${API_BASE}/api/logout/`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: state.accessToken ? { Authorization: `Bearer ${state.accessToken}` } : {}
+          });
+        } catch (_) {}
+      }
+
+      if (state.ws) {
+        try {
+          state.ws.close();
+        } catch (_) {}
+        state.ws = null;
+      }
+
+      state.wsAuthenticated = false;
+      state.messages = [];
+      clearSession();
+
+      // Очистка ленты сообщений, сохраняя emptyState
+      Array.from(messagesContainer.children).forEach((child) => {
+        if (child !== emptyState) child.remove();
+      });
+      if (emptyState) emptyState.classList.remove('hidden');
+
+      chatView.classList.add('hidden');
+      authView.classList.remove('hidden');
+      logoutBtn.disabled = false;
+      updateWsStatus('disconnected');
+    }
+
+    function sendMessage() {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN || !state.wsAuthenticated) {
+        return;
+      }
+      const text = messageInput.value.trim();
+      if (!text) return;
+
+      state.ws.send(JSON.stringify({
+        type: 'CHAT_MESSAGE',
+        payload: { text }
+      }));
+
+      messageInput.value = '';
+      messageInput.style.height = 'auto';
+      messageInput.focus();
+    }
+
+    // Event Listeners
+    tabLogin.addEventListener('click', () => setAuthMode('login'));
+    tabRegister.addEventListener('click', () => setAuthMode('register'));
+
+    togglePasswordBtn.addEventListener('click', () => {
+      const isPassword = authPassword.type === 'password';
+      authPassword.type = isPassword ? 'text' : 'password';
+      togglePasswordBtn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+      if (window.lucide) lucide.createIcons();
+    });
+
+    authForm.addEventListener('submit', handleAuthSubmit);
+
+    logoutBtn.addEventListener('click', () => performLogout(false));
+
+    reconnectBtn.addEventListener('click', () => {
+      state.reconnectAttempts = 0;
+      connectWebSocket();
+    });
+
+    messageForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendMessage();
+    });
+
+    messageInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    messageInput.addEventListener('input', () => {
+      messageInput.style.height = 'auto';
+      messageInput.style.height = `${Math.min(messageInput.scrollHeight, 128)}px`;
+    });
+
+    // Init
+    (async function init() {
+      if (window.lucide) lucide.createIcons();
+      const saved = loadSession();
+      if (saved.token && !isTokenExpired(saved.token)) {
+        const payload = parseJwt(saved.token);
+        saveSession(saved.token, saved.username || (payload && payload.username) || 'user');
+        enterChat();
+        return;
+      }
+
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        enterChat();
+      }
+    })();
+  </script>
+</body>
+</html>
